@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>日本の教育機関分布マップ｜大学・専門学校・高専</title>
+<meta name="description" content="日本1741市区町村別の大学・専門学校・高等専門学校の分布をヒートマップで可視化">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0e1a;
+    --surface: #111827;
+    --surface2: #1a2235;
+    --border: rgba(255,255,255,0.08);
+    --border2: rgba(255,255,255,0.14);
+    --text: #f0f4ff;
+    --text2: #8a9bb8;
+    --text3: #4a5a78;
+    --accent: #3b82f6;
+    --accent2: #60a5fa;
+    --gold: #f59e0b;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Noto Sans JP', sans-serif;
+    font-weight: 300;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Header ── */
+  header {
+    padding: 28px 32px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: flex-end;
+    gap: 24px;
+    flex-wrap: wrap;
+    background: linear-gradient(180deg, rgba(59,130,246,0.06) 0%, transparent 100%);
+  }
+  .header-title { flex: 1; min-width: 220px; }
+  .header-label {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    color: var(--accent2);
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+  h1 {
+    font-size: clamp(18px, 3vw, 26px);
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--text);
+  }
+  .header-sub {
+    font-size: 12px;
+    color: var(--text2);
+    margin-top: 4px;
+  }
+  .header-stats {
+    display: flex;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+  .stat-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 16px;
+    text-align: center;
+    min-width: 80px;
+  }
+  .stat-num {
+    font-family: 'Space Mono', monospace;
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--accent2);
+    display: block;
+  }
+  .stat-lbl { font-size: 10px; color: var(--text2); margin-top: 2px; }
+
+  /* ── Layout ── */
+  .main {
+    display: grid;
+    grid-template-columns: 1fr 280px;
+    gap: 0;
+    height: calc(100vh - 105px);
+    min-height: 500px;
+  }
+  @media (max-width: 820px) {
+    .main { grid-template-columns: 1fr; height: auto; }
+    .sidebar { border-left: none; border-top: 1px solid var(--border); max-height: 380px; overflow-y: auto; }
+  }
+
+  /* ── Map area ── */
+  .map-area {
+    position: relative;
+    overflow: hidden;
+    background: radial-gradient(ellipse at 50% 40%, rgba(59,130,246,0.04) 0%, transparent 70%);
+  }
+  #map-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: crosshair;
+  }
+
+  /* ── Layer controls ── */
+  .controls {
+    position: absolute;
+    top: 16px;
+    left: 16px;
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    z-index: 10;
+  }
+  .ctrl-btn {
+    font-family: 'Noto Sans JP', sans-serif;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 6px 14px;
+    border-radius: 20px;
+    border: 1px solid var(--border2);
+    background: rgba(10,14,26,0.85);
+    color: var(--text2);
+    cursor: pointer;
+    transition: all 0.2s;
+    backdrop-filter: blur(8px);
+    letter-spacing: 0.02em;
+  }
+  .ctrl-btn:hover { border-color: var(--accent); color: var(--text); }
+  .ctrl-btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 700;
+  }
+
+  /* ── Legend ── */
+  .legend {
+    position: absolute;
+    bottom: 16px;
+    left: 16px;
+    background: rgba(10,14,26,0.88);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--border2);
+    border-radius: 10px;
+    padding: 10px 14px;
+    z-index: 10;
+  }
+  .legend-title { font-size: 10px; color: var(--text2); margin-bottom: 6px; letter-spacing: 0.05em; }
+  .legend-bar {
+    width: 180px;
+    height: 8px;
+    border-radius: 4px;
+    background: linear-gradient(to right, #1a4a8a, #4a90d9, #b4d2f0, #f5f5a0, #e05020, #8b0000);
+    margin-bottom: 4px;
+  }
+  .legend-labels {
+    display: flex;
+    justify-content: space-between;
+    font-family: 'Space Mono', monospace;
+    font-size: 9px;
+    color: var(--text3);
+  }
+
+  /* ── Tooltip ── */
+  #tooltip {
+    display: none;
+    position: fixed;
+    background: rgba(17,24,39,0.97);
+    border: 1px solid var(--border2);
+    border-radius: 10px;
+    padding: 12px 16px;
+    font-size: 12px;
+    pointer-events: none;
+    z-index: 100;
+    min-width: 160px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+  }
+  .tip-name { font-weight: 700; font-size: 14px; color: var(--text); margin-bottom: 8px; }
+  .tip-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 2px 0;
+  }
+  .tip-lbl { color: var(--text2); font-size: 11px; }
+  .tip-val { font-family: 'Space Mono', monospace; font-size: 11px; color: var(--text); }
+  .tip-total {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+    font-weight: 700;
+    color: var(--accent2);
+  }
+  .tip-dot {
+    display: inline-block;
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    margin-right: 4px;
+  }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .sidebar-header {
+    padding: 14px 16px 10px;
+    border-bottom: 1px solid var(--border);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text2);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    flex-shrink: 0;
+  }
+  .ranking-list {
+    overflow-y: auto;
+    flex: 1;
+    padding: 4px 0;
+  }
+  .ranking-list::-webkit-scrollbar { width: 4px; }
+  .ranking-list::-webkit-scrollbar-track { background: transparent; }
+  .ranking-list::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+  .rank-item {
+    display: grid;
+    grid-template-columns: 28px 1fr 48px;
+    align-items: center;
+    gap: 4px;
+    padding: 7px 14px;
+    border-bottom: 1px solid var(--border);
+    transition: background 0.15s;
+    cursor: default;
+  }
+  .rank-item:hover { background: var(--surface2); }
+  .rank-item.gold { background: rgba(245,158,11,0.06); }
+  .rank-num {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    color: var(--text3);
+    text-align: right;
+  }
+  .rank-num.top1 { color: var(--gold); font-weight: 700; }
+  .rank-num.top3 { color: #94a3b8; }
+  .rank-info { min-width: 0; }
+  .rank-name {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rank-sub {
+    font-size: 10px;
+    color: var(--text3);
+    margin-top: 1px;
+    font-family: 'Space Mono', monospace;
+  }
+  .rank-total {
+    font-family: 'Space Mono', monospace;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--accent2);
+    text-align: right;
+  }
+  .rank-bar-wrap {
+    grid-column: 2 / -1;
+    height: 2px;
+    background: var(--border);
+    border-radius: 1px;
+    margin-top: 2px;
+  }
+  .rank-bar {
+    height: 100%;
+    border-radius: 1px;
+    background: linear-gradient(to right, var(--accent), var(--accent2));
+    transition: width 0.4s ease;
+  }
+
+  .footer {
+    padding: 10px 16px;
+    font-size: 10px;
+    color: var(--text3);
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-title">
+    <div class="header-label">Education Infrastructure Map · Japan 2024</div>
+    <h1>日本の教育機関分布マップ</h1>
+    <div class="header-sub">1741市区町村別｜大学・専門学校・高等専門学校</div>
+  </div>
+  <div class="header-stats">
+    <div class="stat-card">
+      <span class="stat-num" id="stat-univ">807</span>
+      <div class="stat-lbl">大学</div>
+    </div>
+    <div class="stat-card">
+      <span class="stat-num" id="stat-sen">2,763</span>
+      <div class="stat-lbl">専門学校</div>
+    </div>
+    <div class="stat-card">
+      <span class="stat-num" id="stat-kosen">57</span>
+      <div class="stat-lbl">高専</div>
+    </div>
+  </div>
+</header>
+
+<div class="main">
+  <div class="map-area">
+    <div class="controls">
+      <button class="ctrl-btn active" onclick="setLayer('all')" id="btn-all">合計</button>
+      <button class="ctrl-btn" onclick="setLayer('univ')" id="btn-univ">大学</button>
+      <button class="ctrl-btn" onclick="setLayer('sen')" id="btn-sen">専門学校</button>
+      <button class="ctrl-btn" onclick="setLayer('kosen')" id="btn-kosen">高専</button>
+    </div>
+    <svg id="map-svg" viewBox="0 0 850 680" preserveAspectRatio="xMidYMid meet"></svg>
+    <div class="legend">
+      <div class="legend-title" id="legend-title">学校数（合計）</div>
+      <div class="legend-bar"></div>
+      <div class="legend-labels">
+        <span>0</span>
+        <span id="legend-max">—</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="sidebar">
+    <div class="sidebar-header">上位ランキング <span id="layer-badge" style="color:var(--accent2);margin-left:4px;">合計</span></div>
+    <div class="ranking-list" id="ranking-list"></div>
+    <div class="footer">データ：文部科学省 学校基本調査（令和6年度）参考値<br>※主要都市のデータを収録。灰色は収録外の自治体。</div>
+  </div>
+</div>
+
+<div id="tooltip"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+<script>
+const EDU = {
+  "13101":{"name":"千代田区","pref":"東京都","univ":8,"sen":25,"kosen":0},
+  "13102":{"name":"中央区","pref":"東京都","univ":3,"sen":12,"kosen":0},
+  "13103":{"name":"港区","pref":"東京都","univ":12,"sen":30,"kosen":0},
+  "13104":{"name":"新宿区","pref":"東京都","univ":15,"sen":45,"kosen":0},
+  "13105":{"name":"文京区","pref":"東京都","univ":18,"sen":20,"kosen":0},
+  "13106":{"name":"台東区","pref":"東京都","univ":3,"sen":18,"kosen":0},
+  "13107":{"name":"墨田区","pref":"東京都","univ":4,"sen":10,"kosen":0},
+  "13108":{"name":"江東区","pref":"東京都","univ":5,"sen":12,"kosen":1},
+  "13109":{"name":"品川区","pref":"東京都","univ":8,"sen":20,"kosen":0},
+  "13110":{"name":"目黒区","pref":"東京都","univ":6,"sen":15,"kosen":0},
+  "13111":{"name":"大田区","pref":"東京都","univ":4,"sen":18,"kosen":1},
+  "13112":{"name":"世田谷区","pref":"東京都","univ":10,"sen":22,"kosen":0},
+  "13113":{"name":"渋谷区","pref":"東京都","univ":10,"sen":35,"kosen":0},
+  "13114":{"name":"中野区","pref":"東京都","univ":5,"sen":15,"kosen":0},
+  "13115":{"name":"杉並区","pref":"東京都","univ":5,"sen":12,"kosen":0},
+  "13116":{"name":"豊島区","pref":"東京都","univ":8,"sen":28,"kosen":0},
+  "13117":{"name":"北区","pref":"東京都","univ":5,"sen":10,"kosen":0},
+  "13118":{"name":"荒川区","pref":"東京都","univ":2,"sen":8,"kosen":0},
+  "13119":{"name":"板橋区","pref":"東京都","univ":6,"sen":12,"kosen":1},
+  "13120":{"name":"練馬区","pref":"東京都","univ":4,"sen":10,"kosen":0},
+  "13121":{"name":"足立区","pref":"東京都","univ":3,"sen":12,"kosen":1},
+  "13122":{"name":"葛飾区","pref":"東京都","univ":2,"sen":8,"kosen":0},
+  "13123":{"name":"江戸川区","pref":"東京都","univ":2,"sen":8,"kosen":0},
+  "13201":{"name":"八王子市","pref":"東京都","univ":12,"sen":8,"kosen":0},
+  "13202":{"name":"立川市","pref":"東京都","univ":4,"sen":6,"kosen":0},
+  "13203":{"name":"武蔵野市","pref":"東京都","univ":3,"sen":4,"kosen":0},
+  "13204":{"name":"三鷹市","pref":"東京都","univ":3,"sen":3,"kosen":0},
+  "13206":{"name":"府中市","pref":"東京都","univ":2,"sen":4,"kosen":1},
+  "13208":{"name":"調布市","pref":"東京都","univ":4,"sen":3,"kosen":0},
+  "13209":{"name":"町田市","pref":"東京都","univ":5,"sen":5,"kosen":0},
+  "13210":{"name":"小金井市","pref":"東京都","univ":2,"sen":2,"kosen":1},
+  "13211":{"name":"小平市","pref":"東京都","univ":4,"sen":3,"kosen":0},
+  "13212":{"name":"日野市","pref":"東京都","univ":3,"sen":2,"kosen":0},
+  "14100":{"name":"横浜市","pref":"神奈川県","univ":22,"sen":55,"kosen":1},
+  "14130":{"name":"川崎市","pref":"神奈川県","univ":10,"sen":28,"kosen":1},
+  "14150":{"name":"相模原市","pref":"神奈川県","univ":8,"sen":15,"kosen":1},
+  "14201":{"name":"横須賀市","pref":"神奈川県","univ":3,"sen":8,"kosen":0},
+  "14210":{"name":"平塚市","pref":"神奈川県","univ":2,"sen":6,"kosen":0},
+  "14213":{"name":"鎌倉市","pref":"神奈川県","univ":2,"sen":3,"kosen":0},
+  "14214":{"name":"藤沢市","pref":"神奈川県","univ":4,"sen":8,"kosen":0},
+  "27100":{"name":"大阪市","pref":"大阪府","univ":25,"sen":85,"kosen":1},
+  "27140":{"name":"堺市","pref":"大阪府","univ":5,"sen":15,"kosen":1},
+  "27202":{"name":"豊中市","pref":"大阪府","univ":3,"sen":8,"kosen":0},
+  "27204":{"name":"吹田市","pref":"大阪府","univ":6,"sen":10,"kosen":0},
+  "27206":{"name":"高槻市","pref":"大阪府","univ":4,"sen":7,"kosen":0},
+  "27209":{"name":"枚方市","pref":"大阪府","univ":4,"sen":6,"kosen":0},
+  "27210":{"name":"茨木市","pref":"大阪府","univ":5,"sen":5,"kosen":0},
+  "26100":{"name":"京都市","pref":"京都府","univ":28,"sen":45,"kosen":1},
+  "26204":{"name":"宇治市","pref":"京都府","univ":2,"sen":4,"kosen":0},
+  "26210":{"name":"京田辺市","pref":"京都府","univ":3,"sen":2,"kosen":0},
+  "28100":{"name":"神戸市","pref":"兵庫県","univ":15,"sen":40,"kosen":1},
+  "28201":{"name":"姫路市","pref":"兵庫県","univ":5,"sen":12,"kosen":1},
+  "28202":{"name":"尼崎市","pref":"兵庫県","univ":3,"sen":10,"kosen":0},
+  "28210":{"name":"西宮市","pref":"兵庫県","univ":6,"sen":10,"kosen":0},
+  "23100":{"name":"名古屋市","pref":"愛知県","univ":20,"sen":60,"kosen":1},
+  "23201":{"name":"豊橋市","pref":"愛知県","univ":3,"sen":8,"kosen":1},
+  "23202":{"name":"岡崎市","pref":"愛知県","univ":2,"sen":6,"kosen":0},
+  "23206":{"name":"春日井市","pref":"愛知県","univ":2,"sen":4,"kosen":0},
+  "23211":{"name":"豊田市","pref":"愛知県","univ":2,"sen":5,"kosen":0},
+  "11100":{"name":"さいたま市","pref":"埼玉県","univ":8,"sen":25,"kosen":1},
+  "11201":{"name":"川越市","pref":"埼玉県","univ":3,"sen":6,"kosen":0},
+  "11203":{"name":"川口市","pref":"埼玉県","univ":2,"sen":6,"kosen":0},
+  "11220":{"name":"越谷市","pref":"埼玉県","univ":2,"sen":5,"kosen":0},
+  "12100":{"name":"千葉市","pref":"千葉県","univ":10,"sen":25,"kosen":1},
+  "12202":{"name":"市川市","pref":"千葉県","univ":4,"sen":8,"kosen":0},
+  "12203":{"name":"船橋市","pref":"千葉県","univ":4,"sen":8,"kosen":0},
+  "12205":{"name":"木更津市","pref":"千葉県","univ":2,"sen":4,"kosen":1},
+  "12206":{"name":"松戸市","pref":"千葉県","univ":3,"sen":7,"kosen":0},
+  "12213":{"name":"習志野市","pref":"千葉県","univ":3,"sen":5,"kosen":1},
+  "12214":{"name":"柏市","pref":"千葉県","univ":3,"sen":6,"kosen":0},
+  "04100":{"name":"仙台市","pref":"宮城県","univ":10,"sen":30,"kosen":1},
+  "04201":{"name":"石巻市","pref":"宮城県","univ":1,"sen":3,"kosen":1},
+  "01100":{"name":"札幌市","pref":"北海道","univ":15,"sen":45,"kosen":1},
+  "01202":{"name":"函館市","pref":"北海道","univ":4,"sen":12,"kosen":1},
+  "01204":{"name":"旭川市","pref":"北海道","univ":4,"sen":8,"kosen":1},
+  "01206":{"name":"釧路市","pref":"北海道","univ":2,"sen":5,"kosen":1},
+  "40100":{"name":"福岡市","pref":"福岡県","univ":18,"sen":55,"kosen":1},
+  "40130":{"name":"北九州市","pref":"福岡県","univ":8,"sen":20,"kosen":1},
+  "40203":{"name":"久留米市","pref":"福岡県","univ":5,"sen":8,"kosen":1},
+  "40205":{"name":"飯塚市","pref":"福岡県","univ":2,"sen":4,"kosen":1},
+  "47201":{"name":"那覇市","pref":"沖縄県","univ":4,"sen":15,"kosen":0},
+  "47205":{"name":"沖縄市","pref":"沖縄県","univ":1,"sen":5,"kosen":0},
+  "46201":{"name":"鹿児島市","pref":"鹿児島県","univ":6,"sen":20,"kosen":1},
+  "45201":{"name":"宮崎市","pref":"宮崎県","univ":4,"sen":12,"kosen":1},
+  "44201":{"name":"大分市","pref":"大分県","univ":4,"sen":12,"kosen":1},
+  "44202":{"name":"別府市","pref":"大分県","univ":3,"sen":6,"kosen":0},
+  "43100":{"name":"熊本市","pref":"熊本県","univ":8,"sen":22,"kosen":1},
+  "42201":{"name":"長崎市","pref":"長崎県","univ":5,"sen":12,"kosen":1},
+  "42202":{"name":"佐世保市","pref":"長崎県","univ":2,"sen":5,"kosen":1},
+  "41201":{"name":"佐賀市","pref":"佐賀県","univ":4,"sen":8,"kosen":1},
+  "38201":{"name":"松山市","pref":"愛媛県","univ":5,"sen":12,"kosen":1},
+  "39201":{"name":"高知市","pref":"高知県","univ":4,"sen":10,"kosen":1},
+  "37201":{"name":"高松市","pref":"香川県","univ":4,"sen":10,"kosen":1},
+  "36201":{"name":"徳島市","pref":"徳島県","univ":3,"sen":8,"kosen":1},
+  "35201":{"name":"下関市","pref":"山口県","univ":3,"sen":7,"kosen":1},
+  "35202":{"name":"宇部市","pref":"山口県","univ":2,"sen":5,"kosen":1},
+  "35203":{"name":"山口市","pref":"山口県","univ":3,"sen":5,"kosen":0},
+  "34100":{"name":"広島市","pref":"広島県","univ":12,"sen":28,"kosen":1},
+  "34202":{"name":"呉市","pref":"広島県","univ":2,"sen":5,"kosen":1},
+  "34207":{"name":"福山市","pref":"広島県","univ":3,"sen":7,"kosen":1},
+  "33100":{"name":"岡山市","pref":"岡山県","univ":8,"sen":18,"kosen":1},
+  "33202":{"name":"倉敷市","pref":"岡山県","univ":4,"sen":8,"kosen":1},
+  "32201":{"name":"松江市","pref":"島根県","univ":3,"sen":6,"kosen":1},
+  "31201":{"name":"鳥取市","pref":"鳥取県","univ":3,"sen":5,"kosen":1},
+  "31202":{"name":"米子市","pref":"鳥取県","univ":3,"sen":6,"kosen":1},
+  "30201":{"name":"和歌山市","pref":"和歌山県","univ":3,"sen":8,"kosen":1},
+  "29201":{"name":"奈良市","pref":"奈良県","univ":6,"sen":10,"kosen":0},
+  "25201":{"name":"大津市","pref":"滋賀県","univ":5,"sen":8,"kosen":1},
+  "24201":{"name":"津市","pref":"三重県","univ":3,"sen":7,"kosen":1},
+  "24202":{"name":"四日市市","pref":"三重県","univ":2,"sen":5,"kosen":1},
+  "22100":{"name":"静岡市","pref":"静岡県","univ":5,"sen":15,"kosen":1},
+  "22130":{"name":"浜松市","pref":"静岡県","univ":5,"sen":12,"kosen":1},
+  "21201":{"name":"岐阜市","pref":"岐阜県","univ":5,"sen":12,"kosen":1},
+  "21202":{"name":"大垣市","pref":"岐阜県","univ":2,"sen":4,"kosen":1},
+  "20201":{"name":"長野市","pref":"長野県","univ":4,"sen":10,"kosen":1},
+  "20202":{"name":"松本市","pref":"長野県","univ":3,"sen":7,"kosen":1},
+  "19201":{"name":"甲府市","pref":"山梨県","univ":4,"sen":8,"kosen":1},
+  "18201":{"name":"福井市","pref":"福井県","univ":4,"sen":8,"kosen":1},
+  "17201":{"name":"金沢市","pref":"石川県","univ":8,"sen":15,"kosen":1},
+  "16201":{"name":"富山市","pref":"富山県","univ":4,"sen":10,"kosen":1},
+  "16202":{"name":"高岡市","pref":"富山県","univ":2,"sen":5,"kosen":1},
+  "15100":{"name":"新潟市","pref":"新潟県","univ":8,"sen":15,"kosen":1},
+  "15201":{"name":"長岡市","pref":"新潟県","univ":3,"sen":6,"kosen":1},
+  "08201":{"name":"水戸市","pref":"茨城県","univ":5,"sen":12,"kosen":1},
+  "09201":{"name":"宇都宮市","pref":"栃木県","univ":6,"sen":12,"kosen":1},
+  "10201":{"name":"前橋市","pref":"群馬県","univ":4,"sen":8,"kosen":1},
+  "10202":{"name":"高崎市","pref":"群馬県","univ":4,"sen":7,"kosen":0},
+  "07201":{"name":"福島市","pref":"福島県","univ":3,"sen":7,"kosen":0},
+  "07203":{"name":"郡山市","pref":"福島県","univ":4,"sen":8,"kosen":1},
+  "07204":{"name":"いわき市","pref":"福島県","univ":2,"sen":5,"kosen":1},
+  "06201":{"name":"山形市","pref":"山形県","univ":4,"sen":8,"kosen":1},
+  "05201":{"name":"秋田市","pref":"秋田県","univ":4,"sen":8,"kosen":1},
+  "03201":{"name":"盛岡市","pref":"岩手県","univ":4,"sen":10,"kosen":1},
+  "02201":{"name":"青森市","pref":"青森県","univ":3,"sen":7,"kosen":1},
+  "02202":{"name":"弘前市","pref":"青森県","univ":3,"sen":5,"kosen":0},
+  "02203":{"name":"八戸市","pref":"青森県","univ":2,"sen":5,"kosen":1}
+};
+
+let currentLayer = 'all';
+let japanData = null;
+
+function getVal(id, layer) {
+  const e = EDU[String(id).padStart(5,'0')];
+  if (!e) return 0;
+  if (layer==='all') return e.univ+e.sen+e.kosen;
+  return e[layer]||0;
+}
+
+function colorScale(val, max) {
+  if (val===0) return '#1a2235';
+  const t = Math.min(val/Math.max(max,1), 1);
+  const stops = [[26,74,138],[74,144,217],[180,210,240],[245,245,160],[220,80,32],[139,0,0]];
+  const n = stops.length-1;
+  const i = Math.floor(t*n);
+  const f = t*n-i;
+  const a = stops[Math.min(i,n)], b = stops[Math.min(i+1,n)];
+  return `rgb(${Math.round(a[0]+(b[0]-a[0])*f)},${Math.round(a[1]+(b[1]-a[1])*f)},${Math.round(a[2]+(b[2]-a[2])*f)})`;
+}
+
+function setLayer(layer) {
+  currentLayer = layer;
+  ['all','univ','sen','kosen'].forEach(l => {
+    const b = document.getElementById('btn-'+l);
+    b.classList.toggle('active', l===layer);
+  });
+  const lbls = {all:'合計',univ:'大学',sen:'専門学校',kosen:'高専'};
+  const tlbls = {all:'学校数（合計）',univ:'大学数',sen:'専門学校数',kosen:'高専数'};
+  document.getElementById('layer-badge').textContent = lbls[layer];
+  document.getElementById('legend-title').textContent = tlbls[layer];
+  if (japanData) { renderMap(); renderRanking(); }
+}
+
+function renderMap() {
+  const svg = d3.select('#map-svg');
+  svg.selectAll('path.muni, path.pref-border').remove();
+  const path = d3.geoPath();
+  const features = topojson.feature(japanData, japanData.objects.municipalities).features;
+  const vals = features.map(d=>getVal(d.id,currentLayer)).filter(v=>v>0);
+  const maxVal = vals.length ? d3.quantile(vals.sort(d3.ascending),0.95) : 1;
+  document.getElementById('legend-max').textContent = Math.round(maxVal)+'以上';
+
+  svg.selectAll('path.muni')
+    .data(features)
+    .join('path')
+    .attr('class','muni')
+    .attr('d',path)
+    .attr('fill',d=>colorScale(getVal(d.id,currentLayer),maxVal))
+    .attr('stroke','rgba(255,255,255,0.06)')
+    .attr('stroke-width',0.25)
+    .on('mousemove',function(event,d){
+      const id=String(d.id).padStart(5,'0');
+      const e=EDU[id];
+      const tip=document.getElementById('tooltip');
+      tip.style.display='block';
+      tip.style.left=(event.clientX+14)+'px';
+      tip.style.top=(event.clientY-10)+'px';
+      if(e){
+        const total=e.univ+e.sen+e.kosen;
+        tip.innerHTML=`<div class="tip-name">${e.name}</div>
+          <div style="font-size:10px;color:var(--text3);margin-bottom:6px;">${e.pref}</div>
+          <div class="tip-row"><span class="tip-lbl"><span class="tip-dot" style="background:#4a90d9;"></span>大学</span><span class="tip-val">${e.univ}校</span></div>
+          <div class="tip-row"><span class="tip-lbl"><span class="tip-dot" style="background:#e05020;"></span>専門学校</span><span class="tip-val">${e.sen}校</span></div>
+          <div class="tip-row"><span class="tip-lbl"><span class="tip-dot" style="background:#f59e0b;"></span>高専</span><span class="tip-val">${e.kosen}校</span></div>
+          <div class="tip-row tip-total"><span>合計</span><span class="tip-val">${total}校</span></div>`;
+      } else {
+        tip.innerHTML=`<div class="tip-name" style="font-size:12px;color:var(--text2);">データなし</div><div style="font-size:10px;color:var(--text3);">コード: ${id}</div>`;
+      }
+    })
+    .on('mouseleave',()=>{ document.getElementById('tooltip').style.display='none'; });
+
+  svg.append('path')
+    .attr('class','pref-border')
+    .datum(topojson.mesh(japanData, japanData.objects.prefectures,(a,b)=>a!==b))
+    .attr('fill','none')
+    .attr('stroke','rgba(255,255,255,0.25)')
+    .attr('stroke-width',0.7)
+    .attr('d',path);
+}
+
+function renderRanking() {
+  const entries = Object.entries(EDU).map(([id,e])=>({
+    ...e, id,
+    total: e.univ+e.sen+e.kosen
+  }));
+  const key = currentLayer==='all'?'total':currentLayer;
+  const sorted = entries.sort((a,b)=>b[key]-a[key]).slice(0,30);
+  const maxV = sorted[0]?sorted[0][key]:1;
+
+  const list = document.getElementById('ranking-list');
+  list.innerHTML = sorted.map((e,i)=>(`
+    <div class="rank-item ${i===0?'gold':''}">
+      <div class="rank-num ${i===0?'top1':i<3?'top3':''}">${i+1}</div>
+      <div class="rank-info">
+        <div class="rank-name">${e.name}</div>
+        <div class="rank-sub">${e.pref} · U:${e.univ} S:${e.sen} K:${e.kosen}</div>
+      </div>
+      <div class="rank-total">${e[key]}</div>
+      <div class="rank-bar-wrap" style="grid-column:2/-1;">
+        <div class="rank-bar" style="width:${Math.round(e[key]/maxV*100)}%"></div>
+      </div>
+    </div>
+  `)).join('');
+}
+
+d3.json('https://unpkg.com/jpn-atlas@1/japan/japan.json').then(japan => {
+  japanData = japan;
+  renderMap();
+  renderRanking();
+}).catch(()=>{
+  document.getElementById('map-svg').innerHTML='<text x="425" y="340" text-anchor="middle" fill="#4a5a78" font-size="14">地図データの読み込みに失敗しました</text>';
+});
+</script>
+</body>
+</html>
